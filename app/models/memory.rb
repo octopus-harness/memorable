@@ -16,6 +16,7 @@ class Memory < ApplicationRecord
   after_create :record_version_snapshot!
   after_update :record_version_snapshot!, unless: :skip_versioning
   after_commit :enqueue_generate_embedding, on: %i[create update], if: :saved_change_to_embedding_content?
+  after_commit -> { ApiCache.invalidate! }
 
   scope :recent, -> { order(updated_at: :desc) }
   scope :pinned, -> { where(pinned: true).order(Arel.sql("pinned_position ASC NULLS LAST, updated_at DESC")) }
@@ -26,6 +27,15 @@ class Memory < ApplicationRecord
 
   def embedding_input
     [ "Title: #{title}", body.presence ].compact.join("\n\n")
+  end
+
+  def self.reorder_pinned!(memory_ids)
+    transaction do
+      Array(memory_ids).each_with_index do |id, index|
+        where(id: id, pinned: true).update_all(pinned_position: index + 1)
+      end
+    end
+    ApiCache.invalidate!
   end
 
   def toggle_pin!

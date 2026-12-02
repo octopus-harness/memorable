@@ -3,45 +3,27 @@
 module Api
   module V1
     class MemoriesController < BaseController
-      before_action :set_memory, only: %i[show update destroy toggle_pin neighbors generate_embedding]
+      before_action :set_memory, only: %i[update destroy toggle_pin neighbors generate_embedding]
 
       def index
-        scope = Memory.all
-
-        if params[:pinned].present?
-          scope = params[:pinned].to_s == "true" ? scope.where(pinned: true) : scope.where(pinned: false)
-        end
-
-        search_mode = params[:mode].presence || "auto"
-
         if params[:q].present?
-          if (search_mode == "semantic" || search_mode == "auto") && scope.embedded.exists?
-            begin
-              embedding_res = Llm::EmbeddingGenerator.call(params[:q])
-              scope = scope.embedded.nearest_neighbors(:embedding, embedding_res[:vector], distance: "cosine")
-            rescue StandardError => e
-              raise e if search_mode == "semantic"
-              scope = scope.search(params[:q])
-              scope = params[:pinned].to_s == "true" ? scope.pinned : scope.recent
-            end
-          else
-            scope = scope.search(params[:q])
-            scope = params[:pinned].to_s == "true" ? scope.pinned : scope.recent
-          end
-        else
-          scope = params[:pinned].to_s == "true" ? scope.pinned : scope.recent
+          response.set_header("X-Api-Cache", "BYPASS")
+          render json: build_index_payload
+          return
         end
 
-        paginated_memories, meta = paginate_scope(scope)
-        render json: {
-          memories: paginated_memories.map { |m| memory_json(m, include_body: true) },
-          meta: meta
-        }
+        cache_key = "memories/index/pinned=#{params[:pinned]}/limit=#{params[:limit]}/offset=#{params[:offset]}"
+        render_cached_json(cache_key) { build_index_payload }
       end
 
       def show
         render_md = params[:render_markdown].to_s == "true" || params[:render_markdown].to_s == "1"
-        render json: memory_json(@memory, include_body: true, render_markdown: render_md, include_attachments: true)
+        cache_key = "memories/show/#{params[:id]}/rm=#{render_md}/host=#{request.base_url}"
+
+        render_cached_json(cache_key) do
+          memory = Memory.find(params[:id])
+          memory_json(memory, include_body: true, render_markdown: render_md, include_attachments: true)
+        end
       end
 
       def create
@@ -79,13 +61,7 @@ module Api
       end
 
       def reorder_pinned
-        memory_ids = params[:memory_ids] || []
-
-        Memory.transaction do
-          memory_ids.each_with_index do |id, index|
-            Memory.where(id: id, pinned: true).update_all(pinned_position: index + 1)
-          end
-        end
+        Memory.reorder_pinned!(params[:memory_ids] || [])
 
         render json: { status: "ok", message: "Pinned memories reordered successfully" }
       end
@@ -128,6 +104,40 @@ module Api
       end
 
       private
+
+      def build_index_payload
+        scope = Memory.all
+
+        if params[:pinned].present?
+          scope = params[:pinned].to_s == "true" ? scope.where(pinned: true) : scope.where(pinned: false)
+        end
+
+        search_mode = params[:mode].presence || "auto"
+
+        if params[:q].present?
+          if (search_mode == "semantic" || search_mode == "auto") && scope.embedded.exists?
+            begin
+              embedding_res = Llm::EmbeddingGenerator.call(params[:q])
+              scope = scope.embedded.nearest_neighbors(:embedding, embedding_res[:vector], distance: "cosine")
+            rescue StandardError => e
+              raise e if search_mode == "semantic"
+              scope = scope.search(params[:q])
+              scope = params[:pinned].to_s == "true" ? scope.pinned : scope.recent
+            end
+          else
+            scope = scope.search(params[:q])
+            scope = params[:pinned].to_s == "true" ? scope.pinned : scope.recent
+          end
+        else
+          scope = params[:pinned].to_s == "true" ? scope.pinned : scope.recent
+        end
+
+        paginated_memories, meta = paginate_scope(scope)
+        {
+          memories: paginated_memories.map { |m| memory_json(m, include_body: true) },
+          meta: meta
+        }
+      end
 
       def set_memory
         @memory = Memory.find(params[:id])

@@ -9,6 +9,12 @@ module Api
 
       protected
 
+      def render_cached_json(cache_key)
+        payload, cache_status = ApiCache.fetch(cache_key) { yield }
+        response.set_header("X-Api-Cache", cache_status.to_s.upcase)
+        render json: payload
+      end
+
       def render_error(message, status: :bad_request, details: [])
         render json: {
           error: message,
