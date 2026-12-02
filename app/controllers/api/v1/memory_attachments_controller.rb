@@ -1,12 +1,17 @@
 module Api
   module V1
     class MemoryAttachmentsController < BaseController
-      before_action :set_memory
+      before_action :set_memory, only: %i[create destroy]
 
       def index
-        render json: {
-          attachments: @memory.files.map { |file| attachment_json(file) }
-        }
+        cache_key = "memories/#{params[:id]}/attachments/index/host=#{request.base_url}"
+
+        render_cached_json(cache_key) do
+          memory = Memory.find(params[:id])
+          {
+            attachments: memory.files.map { |file| attachment_json(file) }
+          }
+        end
       end
 
       def create

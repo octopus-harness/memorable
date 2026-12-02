@@ -91,13 +91,7 @@ class MemoriesController < ApplicationController
   end
 
   def reorder_pinned
-    memory_ids = params[:memory_ids] || []
-
-    Memory.transaction do
-      memory_ids.each_with_index do |id, index|
-        Memory.where(id: id, pinned: true).update_all(pinned_position: index + 1)
-      end
-    end
+    Memory.reorder_pinned!(params[:memory_ids] || [])
 
     respond_to do |format|
       format.json { render json: { status: :ok } }

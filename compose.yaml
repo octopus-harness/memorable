@@ -56,6 +56,8 @@ services:
       # Comma-separated hostnames to allow besides localhost and IP addresses,
       # for example a Tailscale MagicDNS name or an ngrok domain.
       RAILS_DEVELOPMENT_HOSTS: ${RAILS_DEVELOPMENT_HOSTS:-}
+      # Enable/disable /api/v1 response caching in Docker dev (default: true)
+      API_CACHE: ${API_CACHE:-true}
     volumes:
       - .:/rails
     ports:
